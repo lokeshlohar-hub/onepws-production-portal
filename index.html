@@ -932,7 +932,7 @@ body.app-locked .sidebar,body.app-locked .main{display:none}
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
     <div>
       <div style="font-family:Space Grotesk,sans-serif;font-size:15px;font-weight:700">Master Project Tracker</div>
-      <div class="text-sm text-muted">All projects — filter by status or product type</div>
+      <div class="text-sm text-muted">All projects — filter by status, material or product type</div>
     </div>
     <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
       <div class="search-wrap"><svg class="s-icon" width="13" height="13" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/></svg><input type="text" id="trackerSearch" placeholder="Search projects…" oninput="renderTracker()"></div>
@@ -963,6 +963,17 @@ body.app-locked .sidebar,body.app-locked .main{display:none}
       <div style="font-family:'Space Grotesk',sans-serif;font-size:28px;font-weight:700" id="sfc-hold-count">0</div>
       <div style="font-size:11px;margin-top:3px;opacity:.8">Temporarily paused</div>
     </div>
+  </div>
+
+  <!-- Material-segment filter (Wood / Extrusion) — independent of the product-type tabs below -->
+  <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px;flex-wrap:wrap">
+    <span class="text-xs text-muted fw-600" style="text-transform:uppercase;letter-spacing:.5px">Material</span>
+    <div id="trackerSegTabs" style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" onclick="switchTrackerSeg('ALL',this)">📋 All Materials</button>
+      <button class="btn btn-outline btn-sm" onclick="switchTrackerSeg('WOOD',this)">🌳 Wood</button>
+      <button class="btn btn-outline btn-sm" onclick="switchTrackerSeg('EXT',this)">🏗 Extrusion</button>
+    </div>
+    <span class="text-xs text-muted" id="trackerSegNote"></span>
   </div>
 
   <!-- Product-type tabs -->
@@ -7776,6 +7787,15 @@ document.addEventListener('scroll', function(){
 // current dashboard filter type
 let _dashType = 'ALL';
 let _trackerTab = 'ALL';
+let _trackerSeg = 'ALL';   // Master Tracker material filter: ALL | WOOD | EXT
+
+// Shared by renderTracker() and exportTrackerCSV() so the export always
+// matches what the operator is looking at on screen.
+function trackerSegMatch(p){
+  if(_trackerSeg==='WOOD') return !!p.hasWood;
+  if(_trackerSeg==='EXT')  return !!p.hasExt;
+  return true;
+}
 
 function switchDashType(t, el){
   _dashType = t;
@@ -7797,6 +7817,23 @@ function switchTrackerTab(t, el){
   _trackerTab = t;
   document.querySelectorAll('#trackerTabs .tab').forEach(b=>b.classList.remove('active'));
   if(el) el.classList.add('active');
+  renderTracker();
+}
+
+// Master Tracker material-segment filter — 'ALL' | 'WOOD' | 'EXT'.
+// Orthogonal to _trackerTab (CD/CR/AD/R&D): a project is kept when it has
+// the selected production segment (p.hasWood / p.hasExt). Projects that run
+// both segments appear under Wood and under Extrusion, which is correct —
+// the filter asks "does this project have wood work?", not "is it wood-only".
+// Display-only; no project data is read or written here.
+function switchTrackerSeg(s, el){
+  _trackerSeg = s;
+  document.querySelectorAll('#trackerSegTabs .btn').forEach(b=>{ b.className = 'btn btn-outline btn-sm'; });
+  if(el) el.className = 'btn btn-primary btn-sm';
+  const note = document.getElementById('trackerSegNote');
+  if(note) note.textContent = s==='WOOD' ? 'Showing projects with a Wood segment'
+                            : s==='EXT'  ? 'Showing projects with an Aluminium Extrusion segment'
+                            : '';
   renderTracker();
 }
 
@@ -8352,6 +8389,7 @@ function exportTrackerCSV(){
   const fy=getActiveFY();
   let src = fy ? DB.projects.filter(p=>projectInFY(p,fy)) : DB.projects;
   if(_trackerTab&&_trackerTab!=='ALL') src=src.filter(p=>p.type===_trackerTab);
+  src = src.filter(trackerSegMatch);
   const rows=[['Project No','Type','Category','Customer','PM','Engineer','File Received','Planned','Actual','Delay Days','Progress%','Status','Hold Reason','Colors/Finishes Used','Special Characteristics Used','Certifications Required']];
   src.forEach(p=>{
     (p.bom||[]).forEach(ensureBomLineStructure);
@@ -8575,6 +8613,7 @@ function renderTracker(){
   const q=(document.getElementById('trackerSearch')?.value||'').toLowerCase();
   let all = fy ? DB.projects.filter(p=>projectInFY(p,fy)) : [...DB.projects];
   if(_trackerTab&&_trackerTab!=='ALL') all=all.filter(p=>p.type===_trackerTab);
+  all = all.filter(trackerSegMatch);
   // Dynamic Date Range filter (From/To) — additive on top of FY/type, no effect when cleared
   all = all.filter(p=>inDateRange('tracker', p.recWood||p.recExt));
 
